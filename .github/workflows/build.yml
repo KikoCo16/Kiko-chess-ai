@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    timeout-minutes: 60
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -37,6 +38,7 @@ jobs:
           unzip -q Kiko_Chess_AI_v3.zip -d _site
           test -f _site/index.html
           test -f _site/app.js
+          test -f _site/maia-worker-entry.js
 
       - name: Add local chess.js dependency
         run: |
@@ -53,16 +55,10 @@ jobs:
           node --check _site/vendor/chess.js/chess.js
           node <<'NODE'
           const chessModule = require('./_site/vendor/chess.js/chess.js');
-          // chess.js v0.10.3 exposes its constructor as the named export `Chess`.
           const Chess = chessModule.Chess || chessModule.default || chessModule;
-          if (typeof Chess !== 'function') {
-            throw new TypeError('chess.js did not export a Chess constructor');
-          }
+          if (typeof Chess !== 'function') throw new TypeError('chess.js did not export a Chess constructor');
           const game = new Chess();
-          const openingMoves = game.moves();
-          if (openingMoves.length !== 20) {
-            throw new Error(`chess.js smoke test failed: expected 20 opening moves, got ${openingMoves.length}`);
-          }
+          if (game.moves().length !== 20) throw new Error('chess.js opening move smoke test failed');
           console.log('chess.js loaded: 20 legal opening moves');
           NODE
 
@@ -92,9 +88,70 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           wasm = Path('_site/vendor/stockfish/stockfish-19-lite-single.wasm').read_bytes()
-          assert wasm[:8] == b'\x00asm\x01\x00\x00\x00', 'Invalid WASM magic/version header'
-          print(f'WASM verified: {len(wasm):,} bytes')
+          assert wasm[:8] == b'\x00asm\x01\x00\x00\x00', 'Invalid Stockfish WASM header'
+          print(f'Stockfish WASM verified: {len(wasm):,} bytes')
           PY
+
+      - name: Set up Node.js for Maia 2 browser bundle
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python for Maia 2 export
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore cached Maia 2 ONNX model
+        id: maia-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kiko-maia2/maia2-rapid.fp16.onnx
+          key: kiko-maia2-rapid-fp16-v1-python312
+
+      - name: Export Maia 2 model for browser inference
+        if: steps.maia-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.cache/kiko-maia2
+          git clone --depth 1 https://github.com/IndieFoundry/maia2-onnx.git /tmp/maia2-onnx
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.8.0 --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pip install maia2==0.11.0 onnx==1.23.1 onnxruntime==1.30.0 onnxscript gdown
+          python /tmp/maia2-onnx/python/export_onnx.py rapid
+          cp /tmp/maia2-onnx/models/maia2-rapid.fp16.onnx ~/.cache/kiko-maia2/maia2-rapid.fp16.onnx
+          test -s ~/.cache/kiko-maia2/maia2-rapid.fp16.onnx
+
+      - name: Prepare local Maia 2 browser worker and model
+        run: |
+          set -euo pipefail
+          mkdir -p _site/vendor/maia _site/licenses
+          cp ~/.cache/kiko-maia2/maia2-rapid.fp16.onnx _site/vendor/maia/maia2-rapid.fp16.onnx
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/IndieFoundry/maia2-onnx/main/NOTICE \
+            -o _site/licenses/Maia2-NOTICE.txt
+          npm install --prefix /tmp/kiko-maia-build --no-audit --no-fund \
+            @indiefoundry/maia2-onnx@0.1.0 onnxruntime-web@1.30.0 esbuild@0.25.0
+          cp _site/maia-worker-entry.js /tmp/kiko-maia-build/worker-entry.js
+          /tmp/kiko-maia-build/node_modules/.bin/esbuild \
+            /tmp/kiko-maia-build/worker-entry.js \
+            --bundle --format=esm --platform=browser --target=es2022 \
+            --outfile=_site/vendor/maia/maia-worker.js
+          cp /tmp/kiko-maia-build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm _site/vendor/maia/
+          cp /tmp/kiko-maia-build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs _site/vendor/maia/
+          cp /tmp/kiko-maia-build/node_modules/@indiefoundry/maia2-onnx/LICENSE _site/licenses/Maia2-ONNX-JS-LICENSE.txt
+          cp /tmp/kiko-maia-build/node_modules/onnxruntime-web/LICENSE _site/licenses/ONNX-Runtime-Web-LICENSE.txt
+          cp /tmp/kiko-maia-build/node_modules/chess.js/LICENSE _site/licenses/chess.js-v1.4.0-LICENSE.txt
+          rm _site/maia-worker-entry.js
+          test -s _site/vendor/maia/maia2-rapid.fp16.onnx
+          test -s _site/vendor/maia/maia-worker.js
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.wasm
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.mjs
+          test -s _site/licenses/Maia2-NOTICE.txt
+          test -s _site/licenses/Maia2-ONNX-JS-LICENSE.txt
+          test -s _site/licenses/ONNX-Runtime-Web-LICENSE.txt
+          test -s _site/licenses/chess.js-v1.4.0-LICENSE.txt
+          node --input-type=module --check < _site/vendor/maia/maia-worker.js
 
       - name: Verify local runtime assets
         run: |
@@ -105,10 +162,13 @@ jobs:
           test -s _site/licenses/chess.js-LICENSE.txt
           test -s _site/vendor/stockfish/stockfish-19-lite-single.js
           test -s _site/vendor/stockfish/stockfish-19-lite-single.wasm
+          test -s _site/vendor/maia/maia-worker.js
+          test -s _site/vendor/maia/maia2-rapid.fp16.onnx
           grep -q 'vendor/chess.js/chess.js' _site/index.html
           grep -q 'vendor/stockfish/stockfish-19-lite-single.js' _site/app.js
+          grep -q 'vendor/maia/maia-worker.js' _site/app.js
           touch _site/.nojekyll
-          echo 'Local assets verified. Stockfish runtime will be hosted by GitHub Pages.'
+          echo 'Local chess.js, Stockfish and Maia 2 runtime assets verified.'
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
