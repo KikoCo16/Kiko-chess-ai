@@ -31,9 +31,9 @@ jobs:
 
       - name: Extract the exact Kiko archive
         run: |
-          test -f Kiko_Chess_AI_v3.zip
+          test -f Kiko_Chess_AI_v3.1_GitHubPages.zip
           mkdir -p _site
-          unzip -q Kiko_Chess_AI_v3.zip -d _site
+          unzip -q Kiko_Chess_AI_v3.1_GitHubPages.zip -d _site
           test -f _site/index.html
           test -f _site/app.js
 
