@@ -3,6 +3,9 @@ name: Build and deploy Kiko Chess AI
 on:
   push:
     branches: [main, master]
+    paths:
+      - '*.zip'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,31 +21,50 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate project folder
+      - name: Extract the single ZIP at repository root
         id: project
         shell: bash
         run: |
           set -euo pipefail
-          PACKAGE_FILE="$(find . -type f -name package.json -not -path '*/node_modules/*' -not -path '*/dist/*' -print -quit)"
-          if [ -z "$PACKAGE_FILE" ]; then
-            echo "ERREUR: package.json introuvable. Envoie TOUS les fichiers du projet Kiko Chess AI dans le dépôt (package.json, app.js, index.html et scripts/)."
-            echo "Fichiers présents à la racine :"
+
+          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' | sort)
+          if [ "${#ZIP_FILES[@]}" -eq 0 ]; then
+            echo "ERREUR: aucun fichier ZIP trouvé à la racine du dépôt."
             ls -la
             exit 1
           fi
-          PROJECT_DIR="$(dirname "$PACKAGE_FILE")"
-          if [ ! -f "$PROJECT_DIR/index.html" ] || [ ! -f "$PROJECT_DIR/app.js" ] || [ ! -d "$PROJECT_DIR/scripts" ]; then
-            echo "ERREUR: package.json trouvé dans '$PROJECT_DIR', mais il manque index.html, app.js ou scripts/. Le projet est incomplet."
-            find "$PROJECT_DIR" -maxdepth 2 -type f | sort | head -80
+          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
+            echo "ERREUR: plusieurs ZIP trouvés à la racine. Garde uniquement le ZIP de la version à publier :"
+            printf ' - %s\n' "${ZIP_FILES[@]}"
             exit 1
           fi
-          PROJECT_DIR="${PROJECT_DIR#./}"
-          [ -n "$PROJECT_DIR" ] || PROJECT_DIR="."
+
+          ZIP_FILE="${ZIP_FILES[0]}"
+          echo "Archive sélectionnée : $ZIP_FILE"
+          rm -rf _kiko_source
+          mkdir -p _kiko_source
+          unzip -q "$ZIP_FILE" -d _kiko_source
+
+          PACKAGE_FILE="$(find _kiko_source -type f -name package.json -not -path '*/node_modules/*' -not -path '*/dist/*' -print -quit)"
+          if [ -z "$PACKAGE_FILE" ]; then
+            echo "ERREUR: package.json introuvable dans $ZIP_FILE."
+            echo "Contenu de l'archive :"
+            find _kiko_source -maxdepth 4 -type f | sort | head -120
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$PACKAGE_FILE")"
+          if [ ! -f "$PROJECT_DIR/index.html" ] || [ ! -f "$PROJECT_DIR/app.js" ] || [ ! -d "$PROJECT_DIR/scripts" ]; then
+            echo "ERREUR: archive incomplète. Il faut index.html, app.js et scripts/ avec package.json."
+            find "$PROJECT_DIR" -maxdepth 3 -type f | sort | head -120
+            exit 1
+          fi
+
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Projet détecté dans : $PROJECT_DIR"
+          echo "Projet extrait et détecté dans : $PROJECT_DIR"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -72,6 +94,16 @@ jobs:
       - name: Build static site
         working-directory: ${{ steps.project.outputs.dir }}
         run: node scripts/build.mjs
+
+      - name: Verify deployable site
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "${{ steps.project.outputs.dir }}/dist/index.html"
+          test -f "${{ steps.project.outputs.dir }}/dist/vendor/chess.js"
+          test -f "${{ steps.project.outputs.dir }}/dist/vendor/stockfish/stockfish-19-lite-single.js"
+          test -f "${{ steps.project.outputs.dir }}/dist/vendor/stockfish/stockfish-19-lite-single.wasm"
+          echo "Site prêt pour GitHub Pages."
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
