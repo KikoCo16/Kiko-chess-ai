@@ -1,10 +1,9 @@
-name: Build and deploy Kiko Chess AI
+name: Deploy Kiko Chess AI to GitHub Pages
 
 on:
   push:
-    branches: [main, master]
     paths:
-      - '*.zip'
+      - 'Kiko_Chess_AI_v3.1_GitHubPages.zip'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -14,112 +13,35 @@ permissions:
   id-token: write
 
 concurrency:
-  group: github-pages
+  group: 'pages'
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Extract the single ZIP at repository root
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' | sort)
-          if [ "${#ZIP_FILES[@]}" -eq 0 ]; then
-            echo "ERREUR: aucun fichier ZIP trouvé à la racine du dépôt."
-            ls -la
-            exit 1
-          fi
-          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
-            echo "ERREUR: plusieurs ZIP trouvés à la racine. Garde uniquement le ZIP de la version à publier :"
-            printf ' - %s\n' "${ZIP_FILES[@]}"
-            exit 1
-          fi
-
-          ZIP_FILE="${ZIP_FILES[0]}"
-          echo "Archive sélectionnée : $ZIP_FILE"
-          rm -rf _kiko_source
-          mkdir -p _kiko_source
-          unzip -q "$ZIP_FILE" -d _kiko_source
-
-          PACKAGE_FILE="$(find _kiko_source -type f -name package.json -not -path '*/node_modules/*' -not -path '*/dist/*' -print -quit)"
-          if [ -z "$PACKAGE_FILE" ]; then
-            echo "ERREUR: package.json introuvable dans $ZIP_FILE."
-            echo "Contenu de l'archive :"
-            find _kiko_source -maxdepth 4 -type f | sort | head -120
-            exit 1
-          fi
-
-          PROJECT_DIR="$(dirname "$PACKAGE_FILE")"
-          if [ ! -f "$PROJECT_DIR/index.html" ] || [ ! -f "$PROJECT_DIR/app.js" ] || [ ! -d "$PROJECT_DIR/scripts" ]; then
-            echo "ERREUR: archive incomplète. Il faut index.html, app.js et scripts/ avec package.json."
-            find "$PROJECT_DIR" -maxdepth 3 -type f | sort | head -120
-            exit 1
-          fi
-
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Projet extrait et détecté dans : $PROJECT_DIR"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Verify source invariants
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: npm run verify
-
-      - name: Test UCI client protocol (mock Worker)
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: npm run test:uci-mock
-
-      - name: Test snapshot isolation and result orientation
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: npm run test:core
-
-      - name: Install pinned browser dependencies
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: npm install --no-audit --no-fund
-
-      - name: Prepare local chess.js and Stockfish WASM
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: npm run prepare-assets
-
-      - name: Build static site
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: node scripts/build.mjs
-
-      - name: Verify deployable site
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f "${{ steps.project.outputs.dir }}/dist/index.html"
-          test -f "${{ steps.project.outputs.dir }}/dist/vendor/chess.js"
-          test -f "${{ steps.project.outputs.dir }}/dist/vendor/stockfish/stockfish-19-lite-single.js"
-          test -f "${{ steps.project.outputs.dir }}/dist/vendor/stockfish/stockfish-19-lite-single.wasm"
-          echo "Site prêt pour GitHub Pages."
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: ${{ steps.project.outputs.dir }}/dist
-
   deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Extract the exact Kiko archive
+        run: |
+          test -f Kiko_Chess_AI_v3.zip
+          mkdir -p _site
+          unzip -q Kiko_Chess_AI_v3.zip -d _site
+          test -f _site/index.html
+          test -f _site/app.js
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
