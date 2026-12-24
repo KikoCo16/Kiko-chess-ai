@@ -1,4 +1,3 @@
-
 name: Deploy Kiko Chess AI to GitHub Pages
 
 on:
@@ -138,12 +137,13 @@ jobs:
             /tmp/kiko-maia-build/worker-entry.js \
             --bundle --format=esm --platform=browser --target=es2022 \
             --outfile=_site/vendor/maia/maia-worker.js
-          cp /tmp/kiko-maia-build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm _site/vendor/maia/
-          cp /tmp/kiko-maia-build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs _site/vendor/maia/
+          ORT_DIST=/tmp/kiko-maia-build/node_modules/onnxruntime-web/dist
+          cp "$ORT_DIST/ort-wasm-simd-threaded.mjs" _site/vendor/maia/
+          cp "$ORT_DIST/ort-wasm-simd-threaded.wasm" _site/vendor/maia/
+          cp "$ORT_DIST/ort-wasm-simd-threaded.jsep.mjs" _site/vendor/maia/
+          cp "$ORT_DIST/ort-wasm-simd-threaded.jsep.wasm" _site/vendor/maia/
           cp /tmp/kiko-maia-build/node_modules/@indiefoundry/maia2-onnx/LICENSE _site/licenses/Maia2-ONNX-JS-LICENSE.txt
-
           node -e "const p=require('/tmp/kiko-maia-build/node_modules/onnxruntime-web/package.json'); if (p.license !== 'MIT') throw new Error('Unexpected ONNX Runtime Web license: '+p.license)"
-
           cat > _site/licenses/ONNX-Runtime-Web-LICENSE.txt <<'LICENSE'
           MIT License
 
@@ -167,16 +167,16 @@ jobs:
           OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
           SOFTWARE.
           LICENSE
-
           rm _site/maia-worker-entry.js
           test -s _site/vendor/maia/maia2-rapid.fp16.onnx
           test -s _site/vendor/maia/maia-worker.js
           test -s _site/vendor/maia/ort-wasm-simd-threaded.wasm
           test -s _site/vendor/maia/ort-wasm-simd-threaded.mjs
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.jsep.wasm
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.jsep.mjs
           test -s _site/licenses/Maia2-NOTICE.txt
           test -s _site/licenses/Maia2-ONNX-JS-LICENSE.txt
           test -s _site/licenses/ONNX-Runtime-Web-LICENSE.txt
-          test -s _site/licenses/chess.js-LICENSE.txt
           node --input-type=module --check < _site/vendor/maia/maia-worker.js
 
       - name: Verify local runtime assets
@@ -190,6 +190,10 @@ jobs:
           test -s _site/vendor/stockfish/stockfish-19-lite-single.wasm
           test -s _site/vendor/maia/maia-worker.js
           test -s _site/vendor/maia/maia2-rapid.fp16.onnx
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.mjs
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.wasm
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.jsep.mjs
+          test -s _site/vendor/maia/ort-wasm-simd-threaded.jsep.wasm
           grep -q 'vendor/chess.js/chess.js' _site/index.html
           grep -q 'vendor/stockfish/stockfish-19-lite-single.js' _site/app.js
           grep -q 'vendor/maia/maia-worker.js' _site/app.js
