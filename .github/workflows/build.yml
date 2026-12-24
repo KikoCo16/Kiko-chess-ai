@@ -3,7 +3,7 @@ name: Deploy Kiko Chess AI to GitHub Pages
 on:
   push:
     paths:
-      - 'Kiko_Chess_AI_v3.zip'
+      - 'Kiko_Chess_AI_v3-1.zip'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -31,11 +31,70 @@ jobs:
 
       - name: Extract the exact Kiko archive
         run: |
-          test -f Kiko_Chess_AI_v3.zip
+          set -euo pipefail
+          test -f Kiko_Chess_AI_v3-1.zip
           mkdir -p _site
-          unzip -q Kiko_Chess_AI_v3.zip -d _site
+          unzip -q Kiko_Chess_AI_v3-1.zip -d _site
           test -f _site/index.html
           test -f _site/app.js
+
+      - name: Add local chess.js dependency
+        run: |
+          set -euo pipefail
+          mkdir -p _site/vendor/chess.js _site/licenses
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/jhlywa/chess.js/v0.10.3/chess.js \
+            -o _site/vendor/chess.js/chess.js
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/jhlywa/chess.js/v0.10.3/LICENSE \
+            -o _site/licenses/chess.js-LICENSE.txt
+          test -s _site/vendor/chess.js/chess.js
+          test -s _site/licenses/chess.js-LICENSE.txt
+          grep -q 'function Chess' _site/vendor/chess.js/chess.js
+
+      - name: Add local Stockfish 19 Lite single-threaded WASM
+        run: |
+          set -euo pipefail
+          mkdir -p _site/vendor/stockfish _site/licenses
+          BASE='https://github.com/nmrugg/stockfish.js/releases/download/v19.0.2'
+          curl -fL --retry 3 --retry-delay 2 "$BASE/stockfish-19-lite-single.js" \
+            -o _site/vendor/stockfish/stockfish-19-lite-single.js
+          curl -fL --retry 3 --retry-delay 2 "$BASE/stockfish-19-lite-single.wasm" \
+            -o _site/vendor/stockfish/stockfish-19-lite-single.wasm
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.2/Copying.txt \
+            -o _site/licenses/Stockfish-Copying.txt
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/nmrugg/stockfish.js/archive/refs/tags/v19.0.2.tar.gz \
+            -o _site/licenses/stockfish-js-v19.0.2-source.tar.gz
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_19.tar.gz \
+            -o _site/licenses/Stockfish-sf_19-source.tar.gz
+          test -s _site/vendor/stockfish/stockfish-19-lite-single.js
+          test -s _site/vendor/stockfish/stockfish-19-lite-single.wasm
+          test -s _site/licenses/Stockfish-Copying.txt
+          test -s _site/licenses/stockfish-js-v19.0.2-source.tar.gz
+          test -s _site/licenses/Stockfish-sf_19-source.tar.gz
+          python3 - <<'PY'
+          from pathlib import Path
+          wasm = Path('_site/vendor/stockfish/stockfish-19-lite-single.wasm').read_bytes()
+          assert wasm[:8] == b'\x00asm\x01\x00\x00\x00', 'Invalid WASM magic/version header'
+          print(f'WASM verified: {len(wasm):,} bytes')
+          PY
+
+      - name: Verify local runtime assets
+        run: |
+          set -euo pipefail
+          test -s _site/index.html
+          test -s _site/app.js
+          test -s _site/vendor/chess.js/chess.js
+          test -s _site/licenses/chess.js-LICENSE.txt
+          test -s _site/vendor/stockfish/stockfish-19-lite-single.js
+          test -s _site/vendor/stockfish/stockfish-19-lite-single.wasm
+          grep -q 'vendor/chess.js/chess.js' _site/index.html
+          grep -q 'vendor/stockfish/stockfish-19-lite-single.js' _site/app.js
+          touch _site/.nojekyll
+          echo 'Local assets verified. Stockfish runtime will be hosted by GitHub Pages.'
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
