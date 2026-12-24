@@ -3,7 +3,7 @@ name: Deploy Kiko Chess AI to GitHub Pages
 on:
   push:
     paths:
-      - 'Kiko_Chess_AI_v3-1.zip'
+      - 'Kiko_Chess_AI_v3.zip'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -32,9 +32,9 @@ jobs:
       - name: Extract the exact Kiko archive
         run: |
           set -euo pipefail
-          test -f Kiko_Chess_AI_v3-1.zip
+          test -f Kiko_Chess_AI_v3.zip
           mkdir -p _site
-          unzip -q Kiko_Chess_AI_v3-1.zip -d _site
+          unzip -q Kiko_Chess_AI_v3.zip -d _site
           test -f _site/index.html
           test -f _site/app.js
 
@@ -50,7 +50,8 @@ jobs:
             -o _site/licenses/chess.js-LICENSE.txt
           test -s _site/vendor/chess.js/chess.js
           test -s _site/licenses/chess.js-LICENSE.txt
-          grep -q 'function Chess' _site/vendor/chess.js/chess.js
+          node --check _site/vendor/chess.js/chess.js
+          node -e "const Chess = require('./_site/vendor/chess.js/chess.js'); const game = new Chess(); if (game.moves().length !== 20) throw new Error('chess.js smoke test failed'); console.log('chess.js loaded: 20 legal opening moves');"
 
       - name: Add local Stockfish 19 Lite single-threaded WASM
         run: |
