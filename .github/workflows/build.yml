@@ -21,27 +21,56 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Locate project folder
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE_FILE="$(find . -type f -name package.json -not -path '*/node_modules/*' -not -path '*/dist/*' -print -quit)"
+          if [ -z "$PACKAGE_FILE" ]; then
+            echo "ERREUR: package.json introuvable. Envoie TOUS les fichiers du projet Kiko Chess AI dans le dépôt (package.json, app.js, index.html et scripts/)."
+            echo "Fichiers présents à la racine :"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$PACKAGE_FILE")"
+          if [ ! -f "$PROJECT_DIR/index.html" ] || [ ! -f "$PROJECT_DIR/app.js" ] || [ ! -d "$PROJECT_DIR/scripts" ]; then
+            echo "ERREUR: package.json trouvé dans '$PROJECT_DIR', mais il manque index.html, app.js ou scripts/. Le projet est incomplet."
+            find "$PROJECT_DIR" -maxdepth 2 -type f | sort | head -80
+            exit 1
+          fi
+          PROJECT_DIR="${PROJECT_DIR#./}"
+          [ -n "$PROJECT_DIR" ] || PROJECT_DIR="."
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Projet détecté dans : $PROJECT_DIR"
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Verify source invariants
+        working-directory: ${{ steps.project.outputs.dir }}
         run: npm run verify
 
       - name: Test UCI client protocol (mock Worker)
+        working-directory: ${{ steps.project.outputs.dir }}
         run: npm run test:uci-mock
 
       - name: Test snapshot isolation and result orientation
+        working-directory: ${{ steps.project.outputs.dir }}
         run: npm run test:core
 
       - name: Install pinned browser dependencies
+        working-directory: ${{ steps.project.outputs.dir }}
         run: npm install --no-audit --no-fund
 
       - name: Prepare local chess.js and Stockfish WASM
+        working-directory: ${{ steps.project.outputs.dir }}
         run: npm run prepare-assets
 
       - name: Build static site
+        working-directory: ${{ steps.project.outputs.dir }}
         run: node scripts/build.mjs
 
       - name: Configure GitHub Pages
@@ -50,7 +79,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ${{ steps.project.outputs.dir }}/dist
 
   deploy:
     environment:
