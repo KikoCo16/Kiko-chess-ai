@@ -51,7 +51,20 @@ jobs:
           test -s _site/vendor/chess.js/chess.js
           test -s _site/licenses/chess.js-LICENSE.txt
           node --check _site/vendor/chess.js/chess.js
-          node -e "const Chess = require('./_site/vendor/chess.js/chess.js'); const game = new Chess(); if (game.moves().length !== 20) throw new Error('chess.js smoke test failed'); console.log('chess.js loaded: 20 legal opening moves');"
+          node <<'NODE'
+          const chessModule = require('./_site/vendor/chess.js/chess.js');
+          // chess.js v0.10.3 exposes its constructor as the named export `Chess`.
+          const Chess = chessModule.Chess || chessModule.default || chessModule;
+          if (typeof Chess !== 'function') {
+            throw new TypeError('chess.js did not export a Chess constructor');
+          }
+          const game = new Chess();
+          const openingMoves = game.moves();
+          if (openingMoves.length !== 20) {
+            throw new Error(`chess.js smoke test failed: expected 20 opening moves, got ${openingMoves.length}`);
+          }
+          console.log('chess.js loaded: 20 legal opening moves');
+          NODE
 
       - name: Add local Stockfish 19 Lite single-threaded WASM
         run: |
